@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>立替精算シミュレーター</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans JP', sans-serif;
+      background-color: #f4f5f7;
+      color: #111827;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    /* Remove number input arrows for cleaner dense UI */
+    input[type=number]::-webkit-inner-spin-button,
+    input[type=number]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type=number] {
+      -moz-appearance: textfield;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden bg-slate-900 text-white text-xs font-medium px-4 py-2.5 border border-slate-700 shadow-lg rounded-sm transition-opacity duration-200 flex items-center gap-2">
+    <span id="toast-message">コピーしました</span>
+  </div>
+
+  <!-- Top Header -->
+  <header class="bg-white border-b border-slate-300 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-2.5 h-6 bg-slate-900 shrink-0"></div>
+        <h1 class="text-sm sm:text-base font-bold tracking-tight text-slate-900 truncate">立替精算シミュレーター</h1>
+        <span class="hidden md:inline-block text-[11px] font-mono bg-slate-100 text-slate-600 border border-slate-200 px-1.5 py-0.5 rounded-sm">LIVE CALC</span>
+      </div>
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button id="btn-reset" type="button" class="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 active:bg-slate-100 rounded-sm transition-colors cursor-pointer">
+          初期状態にリセット
+        </button>
+        <button id="btn-copy-line" type="button" class="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 border border-emerald-800 hover:bg-emerald-800 active:bg-emerald-900 rounded-sm transition-colors flex items-center gap-1.5 cursor-pointer">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+          <span>LINE用テキストをコピー</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="max-w-7xl w-full mx-auto px-3 sm:px-5 py-4 flex-1">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+      <!-- Left Column: Summary & Settlement Route (Sticky on Desktop) -->
+      <section class="lg:col-span-5 space-y-4 lg:sticky lg:top-[72px] order-1 lg:order-2">
+        
+        <!-- KPI Summary Bar -->
+        <div class="grid grid-cols-3 bg-white border border-slate-300 divide-x divide-slate-200 rounded-sm">
+          <div class="p-3">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">総支払額</div>
+            <div id="kpi-total-expense" class="text-base sm:text-lg font-bold tabular-nums text-slate-900 mt-0.5">¥0</div>
+          </div>
+          <div class="p-3">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">対象人数</div>
+            <div id="kpi-member-count" class="text-base sm:text-lg font-bold tabular-nums text-slate-900 mt-0.5">0名</div>
+          </div>
+          <div class="p-3">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">最小送金回数</div>
+            <div id="kpi-transfer-count" class="text-base sm:text-lg font-bold tabular-nums text-emerald-700 mt-0.5">0回</div>
+          </div>
+        </div>
+
+        <!-- Final Settlement Route -->
+        <div class="bg-white border border-slate-300 rounded-sm overflow-hidden">
+          <div class="bg-slate-50 border-b border-slate-300 px-3.5 py-2 flex items-center justify-between">
+            <h2 class="text-xs font-bold text-slate-800 tracking-wide">最終精算ルート（誰が誰に払うか）</h2>
+            <span class="text-[10px] font-mono text-slate-500">自動最適化</span>
+          </div>
+          <div id="settlement-list" class="divide-y divide-slate-200 text-xs">
+            <!-- Rendered by JS -->
+          </div>
+        </div>
+
+        <!-- Member Balance Table -->
+        <div class="bg-white border border-slate-300 rounded-sm overflow-hidden">
+          <div class="bg-slate-50 border-b border-slate-300 px-3.5 py-2 flex items-center justify-between">
+            <h2 class="text-xs font-bold text-slate-800 tracking-wide">メンバー別 収支サマリー</h2>
+            <span id="balance-check-badge" class="text-[10px] font-mono px-1.5 py-0.5 rounded-sm bg-emerald-50 text-emerald-700 border border-emerald-200">差額合計: ¥0</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-100/80 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                  <th class="py-2 px-3">メンバー</th>
+                  <th class="py-2 px-2 text-right">負担額</th>
+                  <th class="py-2 px-2 text-right">立替額</th>
+                  <th class="py-2 px-3 text-right">差額（収支）</th>
+                </tr>
+              </thead>
+              <tbody id="balance-table-body" class="divide-y divide-slate-200 tabular-nums">
+                <!-- Rendered by JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- LINE Preview Panel (Collapsible) -->
+        <div class="bg-white border border-slate-300 rounded-sm overflow-hidden">
+          <button id="toggle-preview-btn" type="button" class="w-full bg-slate-50 hover:bg-slate-100 px-3.5 py-2 flex items-center justify-between text-xs font-bold text-slate-700 cursor-pointer border-b border-transparent transition-colors">
+            <span>LINE送信テキスト プレビュー</span>
+            <span id="preview-arrow" class="text-[10px] font-mono text-slate-500">▼ 表示</span>
+          </button>
+          <div id="line-preview-container" class="hidden p-3 bg-slate-900">
+            <pre id="line-preview-text" class="text-[11px] leading-relaxed text-slate-100 font-mono whitespace-pre-wrap select-all"></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Inputs (Members & Expenses) -->
+      <section class="lg:col-span-7 space-y-4 order-2 lg:order-1">
+        
+        <!-- Expense Items Section -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700">支払い項目（立替データ）</h2>
+            <button id="btn-add-expense" type="button" class="px-2.5 py-1 text-xs font-semibold text-slate-800 bg-white border border-slate-400 hover:bg-slate-50 active:bg-slate-100 rounded-sm transition-colors cursor-pointer">
+              + 項目を追加
+            </button>
+          </div>
+          <div id="expenses-container" class="space-y-3">
+            <!-- Rendered by JS -->
+          </div>
+        </div>
+
+        <!-- Member Management Section -->
+        <div class="bg-white border border-slate-300 rounded-sm overflow-hidden">
+          <div class="bg-slate-50 border-b border-slate-300 px-3.5 py-2 flex items-center justify-between">
+            <h2 class="text-xs font-bold text-slate-800 tracking-wide">メンバー管理</h2>
+            <button id="btn-add-member" type="button" class="px-2 py-0.5 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-sm cursor-pointer">
+              + メンバー追加
+            </button>
+          </div>
+          <div class="p-3">
+            <div id="members-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <!-- Rendered by JS -->
+            </div>
+            <p class="mt-2.5 text-[11px] text-slate-500">
+              ※ メンバーを削除すると、該当メンバーが立替者だった項目は先頭のメンバーに自動変更されます。
+            </p>
+          </div>
+        </div>
+
+      </section>
+    </div>
+  </main>
+
+  <footer class="border-t border-slate-300 bg-white mt-8 py-3">
+    <div class="max-w-7xl mx-auto px-3 sm:px-5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+      <span>オフライン動作・単一HTML精算ツール</span>
+      <span class="font-mono">変更はリアルタイムでブラウザ内に自動反映されます</span>
+    </div>
+  </footer>
+
+  <script>
+    /**
+     * 初期データの定義
+     */
+    function createInitialState() {
+      return {
+        members: [
+          { id: 'm1', name: 'S.S.' },
+          { id: 'm2', name: 'S.M.' },
+          { id: 'm3', name: 'E.K.' },
+          { id: 'm4', name: 'Y.' },
+          { id: 'm5', name: 'H.H.' },
+          { id: 'm6', name: 'M.D.' }
+        ],
+        expenses: [
+          {
+            id: 'e1',
+            title: '1次会',
+            payerId: 'm1',
+            defaultUnitAmount: 6000,
+            shares: {
+              m1: { included: true, amount: 6000 },
+              m2: { included: true, amount: 6000 },
+              m3: { included: true, amount: 6000 },
+              m4: { included: true, amount: 6000 },
+              m5: { included: true, amount: 6000 },
+              m6: { included: true, amount: 4500 }
+            }
+          },
+          {
+            id: 'e2',
+            title: '2次会',
+            payerId: 'm2',
+            defaultUnitAmount: 900,
+            shares: {
+              m1: { included: true, amount: 900 },
+              m2: { included: true, amount: 900 },
+              m3: { included: true, amount: 900 },
+              m4: { included: true, amount: 900 },
+              m5: { included: true, amount: 900 },
+              m6: { included: false, amount: 0 }
+            }
+          }
+        ]
+      };
+    }
+
+    let state = createInitialState();
+    let uidCounter = 100;
+
+    function nextId(prefix) {
+      uidCounter += 1;
+      return `${prefix}_${uidCounter}`;
+    }
+
+    function formatYen(amount) {
+      const n = Math.round(Number(amount) || 0);
+      return `¥${n.toLocaleString('ja-JP')}`;
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      const toastMsg = document.getElementById('toast-message');
+      toastMsg.textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => {
+        toast.classList.add('hidden');
+      }, 2200);
+    }
+
+    /**
+     * 精算ロジックの計算
+     */
+    function calculateSettlement() {
+      const memberStats = {};
+      state.members.forEach(m => {
+        memberStats[m.id] = {
+          id: m.id,
+          name: m.name,
+          owed: 0,  // 負担額合計
+          paid: 0,  // 立替額合計
+          net: 0    // 差額 (paid - owed): +なら受取、-なら支払
+        };
+      });
+
+      let grandTotal = 0;
+
+      state.expenses.forEach(exp => {
+        let expTotal = 0;
+        state.members.forEach(m => {
+          const share = exp.shares[m.id];
+          if (share && share.included) {
+            const val = Math.max(0, Math.round(Number(share.amount) || 0));
+            expTotal += val;
+            memberStats[m.id].owed += val;
+          }
+        });
+        grandTotal += expTotal;
+        if (memberStats[exp.payerId]) {
+          memberStats[exp.payerId].paid += expTotal;
+        }
+      });
+
+      const balances = state.members.map(m => {
+        const s = memberStats[m.id];
+        s.net = s.paid - s.owed;
+        return s;
+      });
+
+      // 最小送金回数に近いGreedyマッチング
+      const debtors = balances
+        .filter(b => b.net < 0)
+        .map(b => ({ id: b.id, name: b.name, amount: -b.net }))
+        .sort((a, b) => b.amount - a.amount);
+
+      const creditors = balances
+        .filter(b => b.net > 0)
+        .map(b => ({ id: b.id, name: b.name, amount: b.net }))
+        .sort((a, b) => b.amount - a.amount);
+
+      const transfers = [];
+      let i = 0;
+      let j = 0;
+
+      while (i < debtors.length && j < creditors.length) {
+        const d = debtors[i];
+        const c = creditors[j];
+        const transferAmount = Math.min(d.amount, c.amount);
+
+        if (transferAmount > 0) {
+          transfers.push({
+            fromId: d.id,
+            fromName: d.name,
+            toId: c.id,
+            toName: c.name,
+            amount: transferAmount
+          });
+        }
+
+        d.amount -= transferAmount;
+        c.amount -= transferAmount;
+
+        if (d.amount === 0) i++;
+        if (c.amount === 0) j++;
+      }
+
+      return { grandTotal, balances, transfers };
+    }
+
+    /**
+     * LINE用テキスト生成
+     */
+    function buildLineText() {
+      const { grandTotal, balances, transfers } = calculateSettlement();
+      const memberMap = {};
+      state.members.forEach(m => memberMap[m.id] = m.name);
+
+      const lines = [];
+      lines.push('【立替精算まとめ】');
+      lines.push(`合計金額: ${grandTotal.toLocaleString('ja-JP')}円`);
+      lines.push('');
+
+      // 内訳
+      lines.push('■ 内訳（立替項目）');
+      state.expenses.forEach(exp => {
+        const payerName = memberMap[exp.payerId] || '未設定';
+        let expTotal = 0;
+        const grouped = {};
+        const excludedNames = [];
+
+        state.members.forEach(m => {
+          const share = exp.shares[m.id];
+          if (share && share.included) {
+            const val = Math.max(0, Math.round(Number(share.amount) || 0));
+            expTotal += val;
+            if (!grouped[val]) grouped[val] = [];
+            grouped[val].push(m.name);
+          } else {
+            excludedNames.push(m.name);
+          }
+        });
+
+        lines.push(`・${exp.title}: ${expTotal.toLocaleString('ja-JP')}円（立替: ${payerName}）`);
+        Object.keys(grouped)
+          .map(Number)
+          .sort((a, b) => b - a)
+          .forEach(amt => {
+            const names = grouped[amt];
+            lines.push(`  ${amt.toLocaleString('ja-JP')}円 × ${names.length}人 (${names.join('・')})`);
+          });
+        if (excludedNames.length > 0) {
+          lines.push(`  ※不参加: ${excludedNames.join('・')}`);
+        }
+      });
+
+      lines.push('');
+      lines.push('■ 最終精算（誰が誰に払うか）');
+      if (transfers.length === 0) {
+        lines.push('精算は不要です（差額なし）');
+      } else {
+        transfers.forEach(t => {
+          lines.push(`${t.fromName} → ${t.toName}: ${t.amount.toLocaleString('ja-JP')}円`);
+        });
+      }
+
+      lines.push('');
+      lines.push('■ 個人別合計負担額');
+      balances.forEach(b => {
+        lines.push(`・${b.name}: ${b.owed.toLocaleString('ja-JP')}円（立替 ${b.paid.toLocaleString('ja-JP')}円）`);
+      });
+
+      return lines.join('\n');
+    }
+
+    /**
+     * 計算結果エリア（KPI・送金ルート・収支表・プレビュー）のみ再描画
+     * 入力中のフォーカスが外れないように分離
+     */
+    function renderResults() {
+      const { grandTotal, balances, transfers } = calculateSettlement();
+
+      // KPIs
+      document.getElementById('kpi-total-expense').textContent = formatYen(grandTotal);
+      document.getElementById('kpi-member-count').textContent = `${state.members.length}名`;
+      document.getElementById('kpi-transfer-count').textContent = `${transfers.length}回`;
+
+      // Update per-expense header totals
+      state.expenses.forEach(exp => {
+        const el = document.getElementById(`exp-total-${exp.id}`);
+        if (el) {
+          let sum = 0;
+          state.members.forEach(m => {
+            const s = exp.shares[m.id];
+            if (s && s.included) sum += Math.max(0, Math.round(Number(s.amount) || 0));
+          });
+          el.textContent = formatYen(sum);
+        }
+      });
+
+      // Settlement route
+      const settlementList = document.getElementById('settlement-list');
+      if (transfers.length === 0) {
+        settlementList.innerHTML = `<div class="px-3.5 py-4 text-center text-slate-500">精算が必要な差額はありません</div>`;
+      } else {
+        settlementList.innerHTML = transfers.map(t => `
+          <div class="px-3.5 py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="font-semibold text-slate-900 truncate">${escapeHtml(t.fromName)}</span>
+              <span class="text-slate-400 font-mono shrink-0">→</span>
+              <span class="font-semibold text-emerald-800 truncate">${escapeHtml(t.toName)}</span>
+            </div>
+            <div class="font-mono font-bold tabular-nums text-sm text-slate-900 shrink-0">${formatYen(t.amount)}</div>
+          </div>
+        `).join('');
+      }
+
+      // Balance table
+      const balanceBody = document.getElementById('balance-table-body');
+      let netSum = 0;
+      balanceBody.innerHTML = balances.map(b => {
+        netSum += b.net;
+        let netText = '¥0';
+        let netClass = 'text-slate-500';
+        if (b.net > 0) {
+          netText = `+${formatYen(b.net)}`;
+          netClass = 'text-emerald-700 font-bold';
+        } else if (b.net < 0) {
+          netText = `-${formatYen(-b.net)}`;
+          netClass = 'text-rose-700 font-semibold';
+        }
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2 px-3 font-medium text-slate-900">${escapeHtml(b.name)}</td>
+            <td class="py-2 px-2 text-right text-slate-700">${formatYen(b.owed)}</td>
+            <td class="py-2 px-2 text-right text-slate-700">${b.paid > 0 ? formatYen(b.paid) : '-'}</td>
+            <td class="py-2 px-3 text-right ${netClass}">${netText}</td>
+          </tr>
+        `;
+      }).join('');
+
+      document.getElementById('balance-check-badge').textContent = `差額合計: ${formatYen(netSum)}`;
+
+      // LINE Preview text
+      document.getElementById('line-preview-text').textContent = buildLineText();
+    }
+
+    /**
+     * 入力エリア全体（支払い項目＋メンバー管理）を再描画
+     */
+    function renderInputs() {
+      // 1. Render Members
+      const membersList = document.getElementById('members-list');
+      membersList.innerHTML = state.members.map((m, idx) => `
+        <div class="flex items-center gap-1.5 border border-slate-200 bg-slate-50/70 px-2 py-1.5 rounded-sm">
+          <span class="text-[10px] font-mono text-slate-400 w-4 text-center shrink-0">${idx + 1}</span>
+          <input
+            type="text"
+            value="${escapeHtml(m.name)}"
+            data-member-id="${m.id}"
+            class="member-name-input flex-1 min-w-0 bg-white border border-slate-300 px-2 py-1 text-xs text-slate-900 rounded-sm focus:outline-none focus:border-slate-700"
+            placeholder="メンバー名"
+          />
+          <button
+            type="button"
+            data-remove-member="${m.id}"
+            class="text-slate-400 hover:text-rose-600 px-1.5 py-1 text-xs font-bold cursor-pointer disabled:opacity-30"
+            ${state.members.length <= 2 ? 'disabled title="最低2名必要です"' : 'title="メンバーを削除"'}
+          >✕</button>
+        </div>
+      `).join('');
+
+      // 2. Render Expenses
+      const expContainer = document.getElementById('expenses-container');
+      expContainer.innerHTML = state.expenses.map((exp, expIdx) => {
+        const payerOptions = state.members.map(m =>
+          `<option value="${m.id}" ${m.id === exp.payerId ? 'selected' : ''}>${escapeHtml(m.name)}</option>`
+        ).join('');
+
+        const memberRows = state.members.map(m => {
+          const share = exp.shares[m.id] || { included: false, amount: 0 };
+          return `
+            <div class="flex items-center justify-between gap-2 px-3 py-1.5 ${share.included ? 'bg-white' : 'bg-slate-50/80'} hover:bg-slate-50">
+              <label class="flex items-center gap-2 min-w-0 flex-1 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  data-exp-id="${exp.id}"
+                  data-member-id="${m.id}"
+                  class="share-toggle w-3.5 h-3.5 accent-slate-900 rounded-sm cursor-pointer"
+                  ${share.included ? 'checked' : ''}
+                />
+                <span class="text-xs truncate ${share.included ? 'text-slate-900 font-medium' : 'text-slate-400 line-through'}">${escapeHtml(m.name)}</span>
+              </label>
+              <div class="flex items-center gap-1 shrink-0">
+                <span class="text-[11px] font-mono text-slate-400">¥</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="100"
+                  value="${share.included ? share.amount : 0}"
+                  data-exp-id="${exp.id}"
+                  data-member-id="${m.id}"
+                  class="share-amount-input w-24 text-right font-mono tabular-nums text-xs px-2 py-1 border border-slate-300 rounded-sm focus:outline-none focus:border-slate-700 ${share.included ? 'bg-white text-slate-900' : 'bg-slate-100 text-slate-400'}"
+                  ${share.included ? '' : 'disabled'}
+                />
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        return `
+          <div class="bg-white border border-slate-300 rounded-sm overflow-hidden">
+            <!-- Expense Header -->
+            <div class="bg-slate-50 border-b border-slate-300 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2 flex-1 min-w-[180px]">
+                <span class="text-[10px] font-mono font-bold bg-slate-800 text-white px-1.5 py-0.5 rounded-sm shrink-0">#${expIdx + 1}</span>
+                <input
+                  type="text"
+                  value="${escapeHtml(exp.title)}"
+                  data-exp-title="${exp.id}"
+                  class="exp-title-input flex-1 min-w-0 bg-white border border-slate-300 px-2 py-1 text-xs font-bold text-slate-900 rounded-sm focus:outline-none focus:border-slate-700"
+                  placeholder="項目名（例: 1次会）"
+                />
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <div class="text-right">
+                  <span class="text-[10px] text-slate-500 mr-1">合計</span>
+                  <span id="exp-total-${exp.id}" class="font-mono font-bold tabular-nums text-sm text-slate-900">¥0</span>
+                </div>
+                <button
+                  type="button"
+                  data-remove-exp="${exp.id}"
+                  class="text-xs text-slate-400 hover:text-rose-600 px-1.5 py-1 border border-transparent hover:border-rose-200 rounded-sm cursor-pointer"
+                  title="この項目を削除"
+                >削除</button>
+              </div>
+            </div>
+
+            <!-- Controls Bar: Payer & Bulk Apply -->
+            <div class="px-3 py-2 bg-slate-100/60 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <label class="text-[11px] font-semibold text-slate-600 shrink-0">立替者:</label>
+                <select
+                  data-exp-payer="${exp.id}"
+                  class="exp-payer-select bg-white border border-slate-300 px-2 py-1 text-xs font-medium text-slate-900 rounded-sm focus:outline-none focus:border-slate-700"
+                >
+                  ${payerOptions}
+                </select>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <label class="text-[11px] font-semibold text-slate-600 shrink-0">参加者に一括:</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="100"
+                  value="${exp.defaultUnitAmount || 0}"
+                  data-bulk-input="${exp.id}"
+                  class="w-20 text-right font-mono tabular-nums text-xs px-1.5 py-1 bg-white border border-slate-300 rounded-sm focus:outline-none focus:border-slate-700"
+                />
+                <button
+                  type="button"
+                  data-bulk-apply="${exp.id}"
+                  class="px-2 py-1 text-[11px] font-semibold bg-slate-800 text-white hover:bg-slate-700 rounded-sm cursor-pointer"
+                >適用</button>
+              </div>
+            </div>
+
+            <!-- Per-member share list -->
+            <div class="divide-y divide-slate-200">
+              ${memberRows}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      attachDynamicListeners();
+      renderResults();
+    }
+
+    /**
+     * 動的生成された要素へのイベント設定
+     */
+    function attachDynamicListeners() {
+      // Member name edit
+      document.querySelectorAll('.member-name-input').forEach(input => {
+        input.addEventListener('input', e => {
+          const id = e.target.getAttribute('data-member-id');
+          const member = state.members.find(m => m.id === id);
+          if (member) {
+            member.name = e.target.value || '名称未設定';
+            // Update select options text without losing focus
+            document.querySelectorAll('.exp-payer-select').forEach(sel => {
+              const opt = sel.querySelector(`option[value="${id}"]`);
+              if (opt) opt.textContent = member.name;
+            });
+            // Update labels in expense lists
+            document.querySelectorAll(`.share-toggle[data-member-id="${id}"]`).forEach(cb => {
+              const labelSpan = cb.parentElement.querySelector('span');
+              if (labelSpan) labelSpan.textContent = member.name;
+            });
+            renderResults();
+          }
+        });
+      });
+
+      // Remove member
+      document.querySelectorAll('[data-remove-member]').forEach(btn => {
+        btn.addEventListener('click', e => {
+          if (state.members.length <= 2) return;
+          const id = e.currentTarget.getAttribute('data-remove-member');
+          state.members = state.members.filter(m => m.id !== id);
+          state.expenses.forEach(exp => {
+            delete exp.shares[id];
+            if (exp.payerId === id) {
+              exp.payerId = state.members[0].id;
+            }
+          });
+          renderInputs();
+        });
+      });
+
+      // Expense title edit
+      document.querySelectorAll('.exp-title-input').forEach(input => {
+        input.addEventListener('input', e => {
+          const id = e.target.getAttribute('data-exp-title');
+          const exp = state.expenses.find(x => x.id === id);
+          if (exp) {
+            exp.title = e.target.value || '無題の項目';
+            renderResults();
+          }
+        });
+      });
+
+      // Expense payer change
+      document.querySelectorAll('.exp-payer-select').forEach(sel => {
+        sel.addEventListener('change', e => {
+          const id = e.target.getAttribute('data-exp-payer');
+          const exp = state.expenses.find(x => x.id === id);
+          if (exp) {
+            exp.payerId = e.target.value;
+            renderResults();
+          }
+        });
+      });
+
+      // Remove expense
+      document.querySelectorAll('[data-remove-exp]').forEach(btn => {
+        btn.addEventListener('click', e => {
+          const id = e.currentTarget.getAttribute('data-remove-exp');
+          state.expenses = state.expenses.filter(x => x.id !== id);
+          renderInputs();
+        });
+      });
+
+      // Bulk apply unit amount
+      document.querySelectorAll('[data-bulk-apply]').forEach(btn => {
+        btn.addEventListener('click', e => {
+          const expId = e.currentTarget.getAttribute('data-bulk-apply');
+          const exp = state.expenses.find(x => x.id === expId);
+          const input = document.querySelector(`[data-bulk-input="${expId}"]`);
+          if (exp && input) {
+            const val = Math.max(0, Math.round(Number(input.value) || 0));
+            exp.defaultUnitAmount = val;
+            state.members.forEach(m => {
+              if (exp.shares[m.id] && exp.shares[m.id].included) {
+                exp.shares[m.id].amount = val;
+              }
+            });
+            renderInputs();
+            showToast(`${exp.title} の参加者に ${formatYen(val)} を一括適用しました`);
+          }
+        });
+      });
+
+      // Toggle member included in expense
+      document.querySelectorAll('.share-toggle').forEach(cb => {
+        cb.addEventListener('change', e => {
+          const expId = e.target.getAttribute('data-exp-id');
+          const memberId = e.target.getAttribute('data-member-id');
+          const exp = state.expenses.find(x => x.id === expId);
+          if (exp) {
+            if (!exp.shares[memberId]) {
+              exp.shares[memberId] = { included: false, amount: 0 };
+            }
+            const checked = e.target.checked;
+            exp.shares[memberId].included = checked;
+            if (checked && exp.shares[memberId].amount === 0) {
+              exp.shares[memberId].amount = exp.defaultUnitAmount || 0;
+            }
+            renderInputs();
+          }
+        });
+      });
+
+      // Individual share amount edit
+      document.querySelectorAll('.share-amount-input').forEach(input => {
+        input.addEventListener('input', e => {
+          const expId = e.target.getAttribute('data-exp-id');
+          const memberId = e.target.getAttribute('data-member-id');
+          const exp = state.expenses.find(x => x.id === expId);
+          if (exp && exp.shares[memberId]) {
+            exp.shares[memberId].amount = Math.max(0, Math.round(Number(e.target.value) || 0));
+            renderResults();
+          }
+        });
+      });
+    }
+
+    /**
+     * グローバルボタンのイベント設定
+     */
+    document.getElementById('btn-add-member').addEventListener('click', () => {
+      const id = nextId('m');
+      const newMember = { id, name: `新規メンバー${state.members.length + 1}` };
+      state.members.push(newMember);
+      state.expenses.forEach(exp => {
+        exp.shares[id] = { included: true, amount: exp.defaultUnitAmount || 0 };
+      });
+      renderInputs();
+      showToast('メンバーを追加しました');
+    });
+
+    document.getElementById('btn-add-expense').addEventListener('click', () => {
+      const id = nextId('e');
+      const shares = {};
+      state.members.forEach(m => {
+        shares[m.id] = { included: true, amount: 0 };
+      });
+      state.expenses.push({
+        id,
+        title: `${state.expenses.length + 1}次会`,
+        payerId: state.members[0]?.id || '',
+        defaultUnitAmount: 0,
+        shares
+      });
+      renderInputs();
+      showToast('支払い項目を追加しました');
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      state = createInitialState();
+      renderInputs();
+      showToast('初期状態にリセットしました');
+    });
+
+    document.getElementById('btn-copy-line').addEventListener('click', () => {
+      const text = buildLineText();
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('LINE用テキストをコピーしました');
+      } catch (err) {
+        showToast('コピーに失敗しました');
+      }
+      document.body.removeChild(ta);
+    });
+
+    document.getElementById('toggle-preview-btn').addEventListener('click', () => {
+      const container = document.getElementById('line-preview-container');
+      const arrow = document.getElementById('preview-arrow');
+      const isHidden = container.classList.contains('hidden');
+      if (isHidden) {
+        container.classList.remove('hidden');
+        arrow.textContent = '▲ 閉じる';
+      } else {
+        container.classList.add('hidden');
+        arrow.textContent = '▼ 表示';
+      }
+    });
+
+    // Initial render
+    window.addEventListener('DOMContentLoaded', () => {
+      renderInputs();
+    });
+  </script>
+</body>
+</html>
